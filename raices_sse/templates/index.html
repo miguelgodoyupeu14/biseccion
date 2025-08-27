@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Raíces (Bisección / Falsa Posición)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <script src="https://unpkg.com/mathlive"></script>
+  <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.11.0/math.min.js"></script>
+  <style>
+    body { font-family: "Segoe UI", Roboto, Arial, sans-serif; margin: 24px; background: #f9fafb; color: #222; }
+    h1 { margin-bottom: 0.25rem; font-size: 1.6rem; }
+    .muted { color: #555; font-size: 13px; margin-bottom: 12px; display: block; }
+    .muted2 { color: white; font-size: 13px; margin-bottom: 12px; display: block; }
+    .row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin: 10px 0; }
+    label { font-weight: 600; }
+    input, select, button, math-field {
+      padding: 8px 12px;
+      font-size: 14px;
+      border-radius: 6px;
+      border: 1px solid #ccc;
+    }
+    button {
+      background: #2563eb;
+      color: white;
+      border: none;
+      font-weight: 600;
+      transition: 0.2s;
+    }
+    button:hover { background: #1e40af; }
+    button:active { transform: scale(0.97); }
+    .tag { font-size: 12px; background: #eef; border-radius: 999px; padding: 2px 8px; margin-left: 6px; }
+    table { border-collapse: collapse; width: 100%; margin-top: 20px; box-shadow: 0 2px 6px rgba(0,0,0,0.05); border-radius: 8px; overflow: hidden; }
+    th, td { padding: 8px; text-align: center; font-size: 13px; }
+    thead th { background: #2563eb; color: white; position: sticky; top: 0; }
+    tbody tr:nth-child(even) { background: #f3f4f6; }
+    tbody tr:hover { background: #e0e7ff; }
+    .mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
+    #status.ok { color: #0a7f33; font-weight: bold; }
+    #status.err { color: #b00020; font-weight: bold; }
+  #resultadoFinal { padding: 18px; background: #eef; border-radius: 6px; font-size: 16px; min-width: 320px; margin-top: 0; }
+  #grafico { margin-top: 0; min-width: 600px; min-height: 600px; height: 700px; width: 700px; }
+    .grafico-respuesta-row {
+      display: flex;
+      gap: 32px;
+      align-items: flex-start;
+      margin-top: 24px;
+      justify-content: center;
+    }
+  </style>
+</head>
+<body>
+  <h1>Raíces de ecuaciones (1 variable)</h1>
+  <span class="muted">Escribe la función, selecciona parámetros y observa la tabla en tiempo real.</span>
+
+  <div class="row">
+    <label for="func">f(x)</label>
+    <math-field id="func">x^3 - x - 2</math-field>
+    <label for="xl">XL</label>
+    <input id="xl" value="1" class="mono" size="8"/>
+    <label for="xu">XU</label>
+    <input id="xu" value="2" class="mono" size="8"/>
+  </div>
+
+  <div class="row">
+    <label for="tol">Error (%)</label>
+    <input id="tol" value="0.001" class="mono" size="10"/>
+    <label for="digits">Decimales</label>
+    <input id="digits" type="number" value="50" class="mono" min="10" max="200" style="width: 90px;"/>
+    <label for="method">Método</label>
+    <select id="method">
+      <option value="biseccion">Bisección</option>
+      <option value="falsa">Falsa Posición</option>
+    </select>
+    <label for="max_iter">Iter máx</label>
+    <input id="max_iter" type="number" value="200" class="mono" min="1" max="2000" style="width: 90px;"/>
+  <label for="max_range">Rango máximo</label>
+  <input id="max_range" type="number" value="20" class="mono" min="1" max="10000" style="width: 90px;"/>
+  <button id="run">Resolver</button>
+  <button id="btnPlot">Graficar</button>
+  <span id="status" class="tag">listo</span>
+  </div>
+
+  <table id="tabla">
+    <thead>
+      <tr>
+        <th>Iter</th>
+        <th>XL<br><span class="muted2">fracción (decimal)</span></th>
+        <th>XU<br><span class="muted2">fracción (decimal)</span></th>
+        <th>f(XL)<br><span class="muted2">fracción (decimal)</span></th>
+        <th>f(XU)<br><span class="muted2">fracción (decimal)</span></th>
+        <th>XR<br><span class="muted2">fracción (decimal)</span></th>
+        <th>f(XR)<br><span class="muted2">fracción (decimal)</span></th>
+        <th>Error %</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <div id="resultadoFinal"></div>
+
+  <div class="grafico-respuesta-row">
+    <div id="grafico"></div>
+    <div id="resultadoFinal"></div>
+  </div>
+
+  <script>
+    const $ = sel => document.querySelector(sel);
+
+    // --- Resolver SSE ---
+    let es = null;
+    function closeStream(){ if(es){ es.close(); es=null; } }
+
+    function appendRow(obj){
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${obj.iter}</td>
+        <td class="mono">${obj.xl_frac}<br><span class="muted">(${obj.xl_dec})</span></td>
+        <td class="mono">${obj.xu_frac}<br><span class="muted">(${obj.xu_dec})</span></td>
+        <td class="mono">${obj.fxl_frac}<br><span class="muted">(${obj.fxl_dec})</span></td>
+        <td class="mono">${obj.fxu_frac}<br><span class="muted">(${obj.fxu_dec})</span></td>
+        <td class="mono">${obj.xr_frac}<br><span class="muted">(${obj.xr_dec})</span></td>
+        <td class="mono">${obj.fxr_frac}<br><span class="muted">(${obj.fxr_dec})</span></td>
+        <td>${parseFloat(obj.error_percent).toFixed(5)}</td>
+      `;
+      $("#tabla tbody").appendChild(tr);
+    }
+
+    $("#run").addEventListener("click", ()=>{
+      closeStream();
+      $("#tabla tbody").innerHTML="";
+      $("#resultadoFinal").innerHTML="";
+      $("#status").textContent="calculando...";
+      $("#status").className="tag";
+
+      const mathInput = $("#func").getValue("ascii-math");
+      const params = new URLSearchParams({
+        func: mathInput,
+        xl: $("#xl").value,
+        xu: $("#xu").value,
+        tol: $("#tol").value,
+        method: $("#method").value,
+        max_iter: $("#max_iter").value,
+        digits: $("#digits").value
+      });
+
+      es = new EventSource(`http://127.0.0.1:5000/solve?${params.toString()}`);
+      es.onmessage = e => {
+        if(!e.data) return;
+        const obj = JSON.parse(e.data);
+        if(obj.type==="row") appendRow(obj);
+        else if(obj.type==="done"){
+          $("#status").textContent=obj.met?"✔ terminado":"fin iter";
+          $("#status").classList.add(obj.met?"ok":"err");
+          $("#resultadoFinal").innerHTML=`<strong>Resultado final</strong><br>
+            Iteraciones: ${obj.iter}<br>
+            Raíz: ${obj.root_frac} (${obj.root_dec})<br>
+            Error final: ${parseFloat(obj.final_error).toFixed(5)}%`;
+          closeStream();
+        }
+        else if(obj.type==="error"){
+          $("#status").textContent="error"; $("#status").classList.add("err");
+          alert(obj.message); closeStream();
+        }
+      };
+      es.onerror=()=>{ $("#status").textContent="error de conexión"; $("#status").classList.add("err"); closeStream();}
+    });
+
+    // --- Graficar usando Plotly directamente ---
+    // --- Graficar usando Plotly y Math.js con rango XL-XU ---
+    // --- Graficar usando Plotly y Math.js en rango fijo ---
+    $("#btnPlot").addEventListener("click", () => {
+      const funcStr = $("#func").getValue("ascii-math");
+      let expr;
+      try {
+        expr = math.parse(funcStr);
+        expr = expr.toString({parenthesis: 'auto'});
+      } catch (e) {
+        alert("Error en la función: " + e.message);
+        return;
+      }
+      const compiled = math.compile(expr);
+      const X = [];
+      const Y = [];
+      const N = 800;
+      const maxRange = parseFloat($("#max_range").value) || 20;
+      const xStart = -maxRange;
+      const xEnd = maxRange;
+      for(let i=0; i<N; i++){
+        const x = xStart + (xEnd-xStart)*i/(N-1);
+        X.push(x);
+        let y;
+        try {
+          y = compiled.evaluate({x});
+          if (!isFinite(y) || Math.abs(y) > maxRange) {
+            Y.push(NaN);
+          } else {
+            Y.push(y);
+          }
+        } catch(e){
+          Y.push(NaN);
+        }
+      }
+      const trace = { x: X, y: Y, type: 'scatter', mode: 'lines', name: 'f(x)' };
+      const layout = { 
+        title: "Gráfica de la función", 
+        xaxis:{title:"x", autorange: true, range: [-maxRange, maxRange], scaleanchor: "y", scaleratio: 1}, 
+        yaxis:{title:"f(x)", autorange: true, range: [-maxRange, maxRange]},
+        hovermode: "x unified",
+        width: 700,
+        height: 700,
+        dragmode: 'pan'
+      };
+      Plotly.newPlot("grafico", [trace], layout, {responsive: true});
+    });
+  </script>
+</body>
+</html>
